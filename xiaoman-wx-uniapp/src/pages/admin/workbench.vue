@@ -1151,12 +1151,17 @@ const specPresets = [
   '中杯', '大杯', '超大杯', '标准份', '大份', '全麦吐司', '经典白面包', '贝果', '冰', '热', '微辣'
 ]
 
+// 判断售价输入是否为有效非空数值（含 0 元）
+function hasValidPriceInput(val) {
+  return val !== '' && val !== null && val !== undefined && !isNaN(parseFloat(val))
+}
+
 // 计算多规格最低售价作为基础售价
 const computedMinPrice = computed(() => {
   if (!multiSpecList.value || multiSpecList.value.length === 0) return '0.00'
   const prices = multiSpecList.value
-    .map(s => parseFloat(s.price))
-    .filter(p => !isNaN(p) && p > 0)
+    .map(s => (s.price !== '' && s.price != null ? parseFloat(s.price) : NaN))
+    .filter(p => !isNaN(p) && p >= 0)
   if (prices.length === 0) return '0.00'
   return Math.min(...prices).toFixed(2)
 })
@@ -1171,11 +1176,12 @@ function switchSpecType(type) {
   goodsForm.specType = type
   if (type === 'multi') {
     if (!multiSpecList.value || multiSpecList.value.length === 0) {
-      const defaultPrice = goodsForm.retailPrice || '15.00'
-      const sPrice = parseFloat(defaultPrice) || 15
+      const defaultPrice = hasValidPriceInput(goodsForm.retailPrice) ? String(goodsForm.retailPrice) : '15.00'
+      const parsedPrice = parseFloat(defaultPrice)
+      const sPrice = isNaN(parsedPrice) ? 15 : parsedPrice
       multiSpecList.value = [
-        { id: null, specName: '中杯', price: defaultPrice, number: goodsForm.stock || 50 },
-        { id: null, specName: '大杯', price: String(sPrice + 3), number: goodsForm.stock || 50 }
+        { id: null, specName: '中杯', price: defaultPrice, number: goodsForm.stock ?? 50 },
+        { id: null, specName: '大杯', price: String(sPrice + 3), number: goodsForm.stock ?? 50 }
       ]
     }
   }
@@ -1187,7 +1193,10 @@ function addPresetSpec(presetName) {
     uni.showToast({ title: `已包含「${presetName}」规格`, icon: 'none' })
     return
   }
-  const defaultPrice = goodsForm.retailPrice || (multiSpecList.value[0] ? multiSpecList.value[0].price : '15.00')
+  const firstSkuPrice = multiSpecList.value[0] ? multiSpecList.value[0].price : undefined
+  const defaultPrice = hasValidPriceInput(goodsForm.retailPrice)
+    ? String(goodsForm.retailPrice)
+    : (hasValidPriceInput(firstSkuPrice) ? String(firstSkuPrice) : '15.00')
   multiSpecList.value.push({
     id: null,
     specName: presetName,
@@ -1197,7 +1206,10 @@ function addPresetSpec(presetName) {
 }
 
 function addEmptySpecItem() {
-  const defaultPrice = goodsForm.retailPrice || (multiSpecList.value[0] ? multiSpecList.value[0].price : '15.00')
+  const firstSkuPrice = multiSpecList.value[0] ? multiSpecList.value[0].price : undefined
+  const defaultPrice = hasValidPriceInput(goodsForm.retailPrice)
+    ? String(goodsForm.retailPrice)
+    : (hasValidPriceInput(firstSkuPrice) ? String(firstSkuPrice) : '15.00')
   multiSpecList.value.push({
     id: null,
     specName: '',
@@ -1853,7 +1865,7 @@ async function openGoodsFormModal(item) {
     goodsForm.name = item.name
     goodsForm.categoryId = item.categoryId
     goodsForm.retailPrice = String(item.retailPrice != null ? item.retailPrice : '')
-    goodsForm.counterPrice = String(item.counterPrice || item.retailPrice || '')
+    goodsForm.counterPrice = String(item.counterPrice != null ? item.counterPrice : (item.retailPrice != null ? item.retailPrice : ''))
     goodsForm.stock = item.totalStock != null ? item.totalStock : 100
     goodsForm.brief = item.brief || ''
     goodsForm.picUrl = item.picUrl || ''
@@ -2060,13 +2072,15 @@ async function onSubmitGoodsForm() {
   let payloadProducts = []
 
   if (goodsForm.specType === 'single') {
-    const priceNum = parseFloat(goodsForm.retailPrice)
-    if (isNaN(priceNum) || priceNum <= 0) {
+    const priceStr = String(goodsForm.retailPrice ?? '').trim()
+    const priceNum = parseFloat(priceStr)
+    if (priceStr === '' || isNaN(priceNum) || priceNum < 0) {
       uni.showToast({ title: '请输入有效售价', icon: 'none' })
       return
     }
     finalPrice = priceNum.toFixed(2)
-    finalStock = goodsForm.stock ? parseInt(goodsForm.stock) : 100
+    const parsedStock = parseInt(goodsForm.stock)
+    finalStock = !isNaN(parsedStock) && parsedStock >= 0 ? parsedStock : 100
     payloadProducts = [{
       specName: '标准',
       specifications: ['标准'],
@@ -2085,8 +2099,9 @@ async function onSubmitGoodsForm() {
         uni.showToast({ title: `请填写规格项 ${i + 1} 的名称`, icon: 'none' })
         return
       }
-      const pNum = parseFloat(sku.price)
-      if (isNaN(pNum) || pNum <= 0) {
+      const skuPriceStr = String(sku.price ?? '').trim()
+      const pNum = parseFloat(skuPriceStr)
+      if (skuPriceStr === '' || isNaN(pNum) || pNum < 0) {
         uni.showToast({ title: `请填写规格「${sku.specName}」的有效售价`, icon: 'none' })
         return
       }
@@ -2114,7 +2129,7 @@ async function onSubmitGoodsForm() {
       name,
       categoryId: goodsForm.categoryId,
       retailPrice: finalPrice,
-      counterPrice: (goodsForm.counterPrice ? parseFloat(goodsForm.counterPrice) : parseFloat(finalPrice)).toFixed(2),
+      counterPrice: (hasValidPriceInput(goodsForm.counterPrice) ? parseFloat(goodsForm.counterPrice) : parseFloat(finalPrice)).toFixed(2),
       stock: finalStock,
       brief: goodsForm.brief ? goodsForm.brief.trim() : '',
       picUrl: goodsForm.picUrl || '',
